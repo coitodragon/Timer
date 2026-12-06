@@ -20,7 +20,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.D{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;letter-spacing:.01em}
+.D{font-family:"Barlow Condensed","Roboto Condensed",sans-serif-condensed,Impact,sans-serif;font-weight:800;letter-spacing:.01em}
 button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
 button:focus-visible,input:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
 #setup{max-width:560px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px 120px}
@@ -75,6 +75,7 @@ h1{font-size:clamp(28px,8vw,36px);line-height:1.05;margin:0}
 .hist ul{list-style:none;margin:0;padding:0}.hist li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}.hist li span:last-child{color:var(--mut);white-space:nowrap}
 .hist .empty{color:var(--mut);font-size:15px;margin:4px 0}
 .resume{display:none;align-items:center;gap:8px;background:#111;color:#f2f2f2;border-radius:20px;padding:12px 12px 12px 16px;margin-bottom:14px}.resume.show{display:flex}.resume div{flex:1;font-size:14px;line-height:1.3}.resume b{display:block;color:var(--lime);font-family:"Barlow Condensed",sans-serif;font-size:21px;line-height:1.1}.resume .rgo{flex:none;background:var(--lime);color:#111;border-radius:14px;padding:0 12px;min-height:48px;font-weight:700}.resume .rx{flex:none;color:#9a9a9a;font-size:22px;width:32px;min-height:44px}
+.bk{display:flex;gap:16px;flex-wrap:wrap}
 .clr{background:none;color:var(--mut);font-size:14px;min-height:44px;padding:0;text-decoration:underline}
 @media(prefers-reduced-motion:reduce){#run,#arc{transition:none}}
 @media(max-height:620px){.ctrl button{width:54px;height:54px}.ctrl #pp{width:74px;height:74px}}
@@ -94,7 +95,7 @@ h1{font-size:clamp(28px,8vw,36px);line-height:1.05;margin:0}
     <button class="chip on" id="style">Стиль: хип-хоп</button>
   </div>
   <div class="ex"><label for="exl">Упражнения по раундам</label><small>По одному на строку. Таймер покажет и назовёт каждое, а в отдыхе предупредит, что дальше.</small><textarea id="exl" placeholder="Отжимания&#10;Приседания&#10;Планка&#10;Берпи"></textarea></div>
-  <section class="hist"><h2 class="D">История</h2><div class="hstat" id="hstat"></div><ul id="hlist"></ul><button class="clr" id="hclr" type="button">Очистить историю</button></section>
+  <section class="hist"><h2 class="D">История</h2><div class="hstat" id="hstat"></div><ul id="hlist"></ul><div class="bk"><button class="clr" id="bkSave" type="button">Сохранить копию</button><button class="clr" id="bkLoad" type="button">Загрузить копию</button><button class="clr" id="hclr" type="button">Очистить историю</button></div></section>
   <form class="save" id="saveF"><input id="pname" placeholder="Название пресета" maxlength="24" autocomplete="off"><button>Сохранить</button></form>
   <button class="go D" id="start">СТАРТ</button>
 </main>
@@ -268,7 +269,7 @@ function resumeLive(){const L=getLive();if(!L){renderResume();return}
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
   cfg={...L.cfg};renderSetup();P=build();i=Math.max(0,Math.min(L.i,P.length-1));pausedRem=Math.min(L.rem||P[i].d*1000,P[i].d*1000);running=false;lastSec=-1;
   $('run').className='show';draw(pausedRem);setPP();renderResume()}
-async function wake(on){try{if(on&&navigator.wakeLock)lock=await navigator.wakeLock.request('screen');else if(lock){lock.release();lock=null}}catch(e){}}
+async function wake(on){try{window.Android&&Android.keepScreen&&Android.keepScreen(!!on)}catch(e){}try{if(on&&navigator.wakeLock)lock=await navigator.wakeLock.request('screen');else if(lock){lock.release();lock=null}}catch(e){}}
 function begin(){
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
   P=build();i=0;end=now()+P[0].d*1000;running=true;lastSec=-1;
@@ -334,7 +335,30 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLive();
 window.addEventListener('pagehide',saveLive);
 $('resGo').addEventListener('click',resumeLive);
 $('resX').addEventListener('click',clearLive);
+window.handleBack=()=>{const r=$('run');if(!r.classList.contains('show'))return false;if(running)pause();else $('close').click();return true};
 window.appBack=()=>{const r=$('run');if(r.classList.contains('show')){if(running)pause();else $('close').click()}else if(window.Android)Android.exit()};
+/* ---- backup copy: presets, history, settings (moves data between the site and the app) ---- */
+const toast=m=>{if(window.Engine&&Engine.toast)Engine.toast(m);else alert(m)};
+$('bkSave').addEventListener('click',()=>{
+  const d=new Date(),name='Timer-copy-'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'.json';
+  const json=JSON.stringify({app:'timer',v:1,cfg,presets:user,hist,opt});
+  if(window.Android&&Android.saveFile){Android.saveFile(btoa(unescape(encodeURIComponent(json))),name);return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+});
+window.onSaved=(ok,msg)=>toast(ok?'Копия сохранена: Download/Timer/'+msg:'Не удалось сохранить: '+msg);
+function applyCopy(text){
+  try{const d=JSON.parse(text);if(!d||d.app!=='timer')throw 0;
+    if(d.cfg)cfg=d.cfg;if(Array.isArray(d.presets))user=d.presets;
+    if(Array.isArray(d.hist)){const seen=new Set(hist.map(h=>h.d));hist=hist.concat(d.hist.filter(h=>!seen.has(h.d))).sort((a,b)=>a.d-b.d).slice(-200)}
+    if(d.opt)opt={...opt,...d.opt};
+    store.set('it.presets',user);store.set('it.hist',hist);store.set('it.opt',opt);renderSetup();toast('Копия загружена ✓')
+  }catch(e){toast('Это не копия таймера')}}
+window.onPicked=(name,b64)=>{if(!b64){toast(name);return}try{applyCopy(decodeURIComponent(escape(atob(b64))))}catch(e){toast('Это не копия таймера')}};
+$('bkLoad').addEventListener('click',()=>{
+  if(window.Android&&Android.pickFile){Android.pickFile();return}
+  const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=()=>{const f=i.files[0];if(f)f.text().then(applyCopy)};i.click();
+});
+if(window.Engine&&Engine.about){const b=document.createElement('button');b.className='clr';b.type='button';b.textContent='О приложении';b.onclick=()=>Engine.about();document.querySelector('.bk').appendChild(b)}
 renderSetup();renderResume();
 if(!window.Android&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
