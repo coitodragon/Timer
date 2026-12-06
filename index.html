@@ -74,6 +74,7 @@ h1{font-size:clamp(28px,8vw,36px);line-height:1.05;margin:0}
 .hstat{display:flex;gap:18px;margin:6px 0 10px;flex-wrap:wrap}.hstat b{font-family:"Barlow Condensed",sans-serif;font-size:30px;display:block;line-height:1}.hstat span{color:var(--mut);font-size:13px}
 .hist ul{list-style:none;margin:0;padding:0}.hist li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}.hist li span:last-child{color:var(--mut);white-space:nowrap}
 .hist .empty{color:var(--mut);font-size:15px;margin:4px 0}
+.resume{display:none;align-items:center;gap:8px;background:#111;color:#f2f2f2;border-radius:20px;padding:12px 12px 12px 16px;margin-bottom:14px}.resume.show{display:flex}.resume div{flex:1;font-size:14px;line-height:1.3}.resume b{display:block;color:var(--lime);font-family:"Barlow Condensed",sans-serif;font-size:21px;line-height:1.1}.resume .rgo{flex:none;background:var(--lime);color:#111;border-radius:14px;padding:0 12px;min-height:48px;font-weight:700}.resume .rx{flex:none;color:#9a9a9a;font-size:22px;width:32px;min-height:44px}
 .clr{background:none;color:var(--mut);font-size:14px;min-height:44px;padding:0;text-decoration:underline}
 @media(prefers-reduced-motion:reduce){#run,#arc{transition:none}}
 @media(max-height:620px){.ctrl button{width:54px;height:54px}.ctrl #pp{width:74px;height:74px}}
@@ -82,6 +83,7 @@ h1{font-size:clamp(28px,8vw,36px);line-height:1.05;margin:0}
 <body>
 <main id="setup">
   <div class="hdr"><h1 class="D">Интервальный таймер</h1><div class="total D" id="tot">0:00</div></div>
+  <div class="resume" id="resume"><div><b>Не закончена</b><span id="resInfo"></span></div><button class="rgo" id="resGo" type="button">Продолжить</button><button class="rx" id="resX" type="button" aria-label="Забыть">×</button></div>
   <div class="chips" id="presets"></div>
   <div class="list" id="rows"></div>
   <div class="opts">
@@ -253,6 +255,19 @@ const NAME={prep:'ПОДГОТОВКА',work:'РАБОТА',rest:'ОТДЫХ',se
 const BG={prep:'var(--yel)',work:'var(--lime)',rest:'var(--red)',setRest:'var(--blue)'};
 let P=[],i=0,end=0,pausedRem=0,running=false,lastSec=-1,timer,lock;
 const now=()=>performance.now();
+/* resume after crash / accidental close: state saved every second */
+const LIVE_MAX=12*3600e3;
+function saveLive(){if(!P.length||!$('run').classList.contains('show')||$('run').classList.contains('done'))return;const rem=running?end-now():pausedRem;store.set('it.live',{cfg,i,rem:Math.max(0,Math.round(rem)),t:Date.now()})}
+function clearLive(){try{localStorage.removeItem('it.live')}catch(e){}renderResume()}
+function getLive(){const L=store.get('it.live',null);if(!L||!L.cfg||Date.now()-L.t>LIVE_MAX)return null;return L}
+function renderResume(){const L=getLive(),box=$('resume');if(!L||$('run').classList.contains('show')){box.classList.remove('show');return}
+  const all=[...BUILTIN,...user],pr=all.find(x=>same(x.c,L.cfg));const c=L.cfg;let p;try{const keep=cfg;cfg=c;p=build()[L.i];cfg=keep}catch(e){}
+  $('resInfo').textContent=(pr?pr.n:'Своя тренировка')+(p?' · раунд '+p.r+'/'+c.rounds+(c.sets>1?', сет '+p.s+'/'+c.sets:''):'')+(p?' · ещё '+fmt(Math.ceil(L.rem/1000)):'');
+  box.classList.add('show')}
+function resumeLive(){const L=getLive();if(!L){renderResume();return}
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  cfg={...L.cfg};renderSetup();P=build();i=Math.max(0,Math.min(L.i,P.length-1));pausedRem=Math.min(L.rem||P[i].d*1000,P[i].d*1000);running=false;lastSec=-1;
+  $('run').className='show';draw(pausedRem);setPP();renderResume()}
 async function wake(on){try{if(on&&navigator.wakeLock)lock=await navigator.wakeLock.request('screen');else if(lock){lock.release();lock=null}}catch(e){}}
 function begin(){
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
@@ -260,14 +275,14 @@ function begin(){
   $('run').className='show';wake(true);
   if(P[0].t==='work')SND.start();
   announce(P[0].t);
-  clearInterval(timer);timer=setInterval(tick,50);tick();
+  clearInterval(timer);timer=setInterval(tick,50);tick();saveLive();renderResume();
 }
 function enter(k,base){
   i=k;if(i>=P.length){finish();return}
   end=base+P[i].d*1000;lastSec=-1;
   const t=P[i].t;if(t==='work')SND.start();else if(t==='setRest')SND.set();else SND.stop();announce(t);
 }
-function finish(){running=false;clearInterval(timer);
+function finish(){running=false;clearInterval(timer);clearLive();
   {const all=[...BUILTIN,...user],pr=all.find(x=>same(x.c,cfg));hist.push({d:Date.now(),n:pr?pr.n:'Своя тренировка',s:P.reduce((a,x)=>a+x.d,0)});hist=hist.slice(-200);store.set('it.hist',hist);renderHist()}$('run').className='show done';$('run').style.background='';
   $('phase').textContent='ГОТОВО!';$('time').textContent='0:00';$('next').textContent='Отличная работа';
   $('arc').style.strokeDashoffset=0;$('left').textContent='0:00';setPP();SND.done();if(opt.phase){clearTimeout(annT);annT=setTimeout(()=>speak(line('done')),1300)}wake(false)}
@@ -276,7 +291,7 @@ function tick(){
   let rem=end-now();
   while(rem<=0&&running){const base=end;enter(i+1,base);if(!running)return;rem=end-now()}
   const sec=Math.ceil(rem/1000);
-  if(sec!==lastSec){lastSec=sec;if(sec<=3&&sec>=1&&P[i].d>3){SND.tick();say(sec)}}
+  if(sec!==lastSec){lastSec=sec;saveLive();if(sec<=3&&sec>=1&&P[i].d>3){SND.tick();say(sec)}}
   draw(rem);
 }
 function draw(rem){
@@ -296,13 +311,14 @@ function setPP(){
   $('ppi').innerHTML=done?'<path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/>':running?'<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>':'<path d="M7 4v16l13-8z"/>';
   $('pp').setAttribute('aria-label',done?'Заново':running?'Пауза':'Продолжить');
 }
-function pause(){if(!running)return;clearTimeout(annT);pausedRem=end-now();running=false;clearInterval(timer);setPP();wake(false);try{speechSynthesis.cancel()}catch(e){}try{window.Android&&Android.stop()}catch(e){}}
+function pause(){if(!running)return;clearTimeout(annT);pausedRem=end-now();running=false;clearInterval(timer);setPP();wake(false);try{speechSynthesis.cancel()}catch(e){}try{window.Android&&Android.stop()}catch(e){}saveLive()}
 function resume(){end=now()+pausedRem;running=true;lastSec=Math.ceil(pausedRem/1000);clearInterval(timer);timer=setInterval(tick,50);setPP();wake(true)}
 function jump(k){
   k=Math.max(0,Math.min(P.length-1,k));i=k;lastSec=-1;
   if(running)end=now()+P[i].d*1000;else{pausedRem=P[i].d*1000;draw(pausedRem)}
   if(running)announce(P[i].t);
   if(running)tick();
+  saveLive();
 }
 $('start').addEventListener('click',()=>{begin();setPP()});
 $('pp').addEventListener('click',()=>{
@@ -312,11 +328,14 @@ $('pp').addEventListener('click',()=>{
 $('skip').addEventListener('click',()=>{if($('run').classList.contains('done'))return;if(i>=P.length-1){finish();return}jump(i+1)});
 $('prev').addEventListener('click',()=>{if($('run').classList.contains('done')){$('run').className='show';running=false;jump(P.length-1);setPP();return}
   const el=running?P[i].d*1000-(end-now()):P[i].d*1000-pausedRem;jump(el>2000?i:i-1)});
-$('close').addEventListener('click',()=>{running=false;clearTimeout(annT);try{speechSynthesis.cancel()}catch(e){}clearInterval(timer);wake(false);$('run').className='';$('run').style.background=''});
+$('close').addEventListener('click',()=>{saveLive();running=false;clearTimeout(annT);try{speechSynthesis.cancel()}catch(e){}clearInterval(timer);wake(false);$('run').className='';$('run').style.background='';renderResume()});
 document.addEventListener('keydown',e=>{if(!$('run').classList.contains('show'))return;if(e.key===' '){e.preventDefault();$('pp').click()}if(e.key==='ArrowRight')$('skip').click();if(e.key==='ArrowLeft')$('prev').click();if(e.key==='Escape')$('close').click()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){wake(true);tick()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLive();else if(running){wake(true);tick()}});
+window.addEventListener('pagehide',saveLive);
+$('resGo').addEventListener('click',resumeLive);
+$('resX').addEventListener('click',clearLive);
 window.appBack=()=>{const r=$('run');if(r.classList.contains('show')){if(running)pause();else $('close').click()}else if(window.Android)Android.exit()};
-renderSetup();
+renderSetup();renderResume();
 if(!window.Android&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
